@@ -88,7 +88,8 @@ final class FilesSession {
     // chunks in flight instead of the naive 1-chunk-per-round-trip.
     private let uploadWindow = 16          // × 64 KB = ~1 MB in flight
     private var uploadInFlight = 0
-    private var uploadData: Data?
+    private var uploadFile: FileHandle?
+    private var uploadSize = 0
     private var uploadOffset = 0
     private var uploadReqId = 0
     private var uploadContinuation: CheckedContinuation<Void, Error>?
@@ -150,7 +151,12 @@ final class FilesSession {
 
     // MARK: - Navigation
 
+    private var canOperate: Bool {
+        state == .ready && !stopped && !isLoading && transfer == nil
+    }
+
     func list() async {
+        guard state == .ready, !stopped else { return }
         isLoading = true
         lastError = nil
         requestCounter += 1
@@ -165,13 +171,16 @@ final class FilesSession {
     private var latestListReqId: Int?
 
     func enter(_ entry: FileEntry) async {
+        guard canOperate, entries.contains(entry) else { return }
         guard entry.kind != .file else { return }
+        entries = []
         pathComponents.append(entry.name)
         await list()
     }
 
     func goUp() async {
-        guard !pathComponents.isEmpty else { return }
+        guard canOperate, !pathComponents.isEmpty else { return }
+        entries = []
         pathComponents.removeLast()
         await list()
     }
@@ -179,25 +188,36 @@ final class FilesSession {
     // MARK: - Operations
 
     func makeDirectory(named name: String) async {
+        guard canOperate else { return }
         let path = childPath(name)
         requestCounter += 1
         sendJSON(["action": "mkdir", "reqid": requestCounter, "path": path])
-        try? await Task.sleep(for: .milliseconds(400))
-        await list()
+        await refreshAfterMutation()
     }
 
     func delete(_ entry: FileEntry, recursive: Bool) async {
+        guard canOperate, entries.contains(entry) else { return }
         requestCounter += 1
         sendJSON(["action": "rm", "reqid": requestCounter, "path": currentPath,
                   "delfiles": [entry.name], "rec": recursive])
-        try? await Task.sleep(for: .milliseconds(400))
-        await list()
+        await refreshAfterMutation()
     }
 
     func rename(_ entry: FileEntry, to newName: String) async {
+        guard canOperate, entries.contains(entry) else { return }
         sendJSON(["action": "rename", "path": currentPath,
                   "oldname": entry.name, "newname": newName])
-        try? await Task.sleep(for: .milliseconds(400))
+        await refreshAfterMutation()
+    }
+
+    // Mutations generally have no reply. Queue ls behind the command, then
+    // retry once if the first listing was unchanged and no refresh superseded it.
+    private func refreshAfterMutation() async {
+        let previous = entries
+        await list()
+        let request = latestListReqId
+        guard (try? await Task.sleep(for: .seconds(2))) != nil,
+              latestListReqId == request, entries == previous, transfer == nil else { return }
         await list()
     }
 
@@ -213,7 +233,21 @@ final class FilesSession {
     /// download protocol is capped by the agent at one 16 KB chunk per round trip.
     func download(_ entry: FileEntry) async throws -> URL {
         guard transfer == nil else { throw MeshError.relayFailed("Another transfer is in progress.") }
+        guard canOperate, entries.contains(entry) else { throw MeshError.notConnected }
+        let path = childPath(entry.name)
+        let downloader = HTTPSDownloader(allowSelfSigned: connection.profile.allowSelfSigned,
+                                         host: connection.profile.baseURL?.host ?? "")
+        self.downloader = downloader
+        transfer = FileTransferProgress(fileName: entry.name, transferred: 0,
+                                        total: entry.size, isUpload: false)
+        defer {
+            if self.downloader === downloader {
+                transfer = nil
+                self.downloader = nil
+            }
+        }
         let cookies = try await connection.relayCookies()
+        guard self.downloader === downloader else { throw CancellationError() }
         // Ids look like "node/<domain>/<hash>" — the domain segment is EMPTY on
         // default-domain servers ("node//hash"), so empty parts must be kept.
         let meshParts = node.meshId.split(separator: "/", omittingEmptySubsequences: false)
@@ -224,7 +258,7 @@ final class FilesSession {
                 URLQueryItem(name: "c", value: cookies.auth),
                 URLQueryItem(name: "m", value: String(meshParts[2])),
                 URLQueryItem(name: "n", value: String(nodeParts[2])),
-                URLQueryItem(name: "f", value: childPath(entry.name))
+                URLQueryItem(name: "f", value: path)
               ]),
               var comps = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
             throw MeshError.badServerAddress
@@ -235,23 +269,19 @@ final class FilesSession {
             .replacingOccurrences(of: "+", with: "%2B")
         guard let url = comps.url else { throw MeshError.badServerAddress }
 
-        transfer = FileTransferProgress(fileName: entry.name, transferred: 0,
-                                        total: entry.size, isUpload: false)
-        let downloader = HTTPSDownloader(allowSelfSigned: connection.profile.allowSelfSigned,
-                                         host: base.host ?? "")
-        self.downloader = downloader
         let expectedTotal = entry.size
-        downloader.onProgress = { [weak self] received, reported in
-            Task { @MainActor [weak self] in
+        downloader.onProgress = { [weak self, weak downloader] received, reported in
+            Task { @MainActor [weak self, weak downloader] in
+                guard let downloader, self?.downloader === downloader else { return }
                 self?.updateProgress(received, total: reported > 0 ? reported : expectedTotal)
             }
         }
-        defer {
-            transfer = nil
-            self.downloader = nil
-        }
 
         let tempURL = try await downloader.download(from: url)
+        guard self.downloader === downloader else {
+            try? FileManager.default.removeItem(at: tempURL)
+            throw CancellationError()
+        }
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("MeshRemoteDownloads", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -263,11 +293,15 @@ final class FilesSession {
 
     func cancelTransfer() {
         downloader?.cancel()
-        if uploadContinuation != nil {
-            sendJSON(["action": "uploadcancel", "reqid": uploadReqId])
+        downloader = nil
+        if transfer?.isUpload == true {
+            if uploadContinuation != nil {
+                sendJSON(["action": "uploadcancel", "reqid": uploadReqId])
+            }
             uploadContinuation?.resume(throwing: CancellationError())
             uploadContinuation = nil
-            uploadData = nil
+            uploadFile = nil
+            uploadReqId = 0
         }
         transfer = nil
     }
@@ -286,25 +320,31 @@ final class FilesSession {
 
     func upload(fileURL: URL) async throws {
         guard transfer == nil else { throw MeshError.relayFailed("Another transfer is in progress.") }
+        guard canOperate, sender != nil else { throw MeshError.notConnected }
         let accessing = fileURL.startAccessingSecurityScopedResource()
         defer { if accessing { fileURL.stopAccessingSecurityScopedResource() } }
 
-        let data = try Data(contentsOf: fileURL)
         let name = fileURL.lastPathComponent
         requestCounter += 1
-        uploadReqId = requestCounter
-        uploadData = data
-        uploadOffset = 0
-        uploadInFlight = 0
-        transfer = FileTransferProgress(fileName: name, transferred: 0,
-                                        total: Int64(data.count), isUpload: true)
+        let id = requestCounter
+        uploadReqId = id
+        transfer = FileTransferProgress(fileName: name, transferred: 0, total: 0, isUpload: true)
         defer {
-            transfer = nil
-            uploadData = nil
+            if uploadReqId == id {
+                transfer = nil
+                uploadFile = nil
+            }
         }
 
+        let (file, size) = try await Self.openUpload(fileURL)
+        guard uploadReqId == id, state == .ready, !stopped else { throw CancellationError() }
+        uploadFile = file
+        uploadSize = size
+        uploadOffset = 0
+        uploadInFlight = 0
+        transfer?.total = Int64(size)
         sendJSON(["action": "upload", "reqid": uploadReqId, "path": currentPath,
-                  "name": name, "size": data.count, "append": false])
+                  "name": name, "size": size, "append": false])
 
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
             uploadContinuation = cont
@@ -312,14 +352,36 @@ final class FilesSession {
         await list()
     }
 
-    /// Sends chunks until the in-flight window is full; called on start and on
-    /// every uploadack. When everything is sent and acknowledged, finishes up.
-    private func pumpUpload() {
-        guard let data = uploadData else { return }
-        while uploadInFlight < uploadWindow && uploadOffset < data.count {
-            let chunkSize = min(65536, data.count - uploadOffset)
-            var chunk = data.subdata(in: uploadOffset ..< uploadOffset + chunkSize)
-            uploadOffset += chunkSize
+    nonisolated private static func openUpload(_ url: URL) async throws -> (FileHandle, Int) {
+        let file = try FileHandle(forReadingFrom: url)
+        let size = try file.seekToEnd()
+        try file.seek(toOffset: 0)
+        return (file, Int(size))
+    }
+
+    nonisolated private static func readChunk(_ file: FileHandle, count: Int) async throws -> Data {
+        guard let data = try file.read(upToCount: count), !data.isEmpty else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return data
+    }
+
+    // The receive loop awaits each refill, so reads stay ordered across acknowledgements.
+    private func pumpUpload() async {
+        guard let file = uploadFile else { return }
+        while uploadInFlight < uploadWindow && uploadOffset < uploadSize {
+            var chunk: Data
+            do {
+                chunk = try await Self.readChunk(file, count: min(65536, uploadSize - uploadOffset))
+            } catch {
+                guard uploadFile === file, uploadContinuation != nil else { return }
+                sendJSON(["action": "uploadcancel", "reqid": uploadReqId])
+                uploadContinuation?.resume(throwing: error)
+                uploadContinuation = nil
+                return
+            }
+            guard uploadFile === file, uploadContinuation != nil else { return }
+            uploadOffset += chunk.count
             uploadInFlight += 1
             // Escape chunks that could be mistaken for JSON commands.
             if let first = chunk.first, first == 0x7B || first == 0x00 {
@@ -329,8 +391,8 @@ final class FilesSession {
         }
         // Show acknowledged progress (bytes the agent has written), approximately.
         let acknowledged = max(0, uploadOffset - uploadInFlight * 65536)
-        updateProgress(Int64(acknowledged), total: Int64(data.count))
-        if uploadOffset >= data.count && uploadInFlight == 0 {
+        updateProgress(Int64(acknowledged), total: Int64(uploadSize))
+        if uploadOffset >= uploadSize && uploadInFlight == 0 {
             sendJSON(["action": "uploaddone", "reqid": uploadReqId])
         }
     }
@@ -361,7 +423,7 @@ final class FilesSession {
                         // Release an in-flight upload so its overlay doesn't hang.
                         self.uploadContinuation?.resume(throwing: MeshError.relayFailed("The connection dropped during the transfer."))
                         self.uploadContinuation = nil
-                        self.transfer = nil
+                        self.cancelTransfer()
                         if case .closed = self.state { return }
                         self.state = .closed("The file session ended.")
                     }
@@ -371,7 +433,7 @@ final class FilesSession {
         }
     }
 
-    private func handleText(_ text: String) {
+    private func handleText(_ text: String) async {
         guard text.hasPrefix("{"), let json = MeshServerConnection.parseJSON(text) else { return }
 
         if json["ctrlChannel"] != nil {
@@ -381,14 +443,18 @@ final class FilesSession {
             return
         }
 
-        switch json["action"] as? String {
-        case "ls", .none where json["dir"] != nil:
+        let action = json["action"] as? String
+        if action?.hasPrefix("upload") == true {
+            guard uploadContinuation != nil, json["reqid"] as? Int == uploadReqId else { return }
+        }
+        switch action {
+        case "ls":
             handleListing(json)
         case "uploadstart":
-            pumpUpload()
+            await pumpUpload()
         case "uploadack":
             uploadInFlight = max(0, uploadInFlight - 1)
-            pumpUpload()
+            await pumpUpload()
         case "uploaddone":
             uploadContinuation?.resume()
             uploadContinuation = nil

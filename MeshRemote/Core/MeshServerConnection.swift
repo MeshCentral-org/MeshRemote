@@ -175,12 +175,13 @@ final class MeshServerConnection {
     func refreshAfterForeground() async {
         switch state {
         case .connected:
+            let activeSocket = socket
             invalidateCookies()
             do {
                 try await sendJSON(["action": "authcookie"])
                 try await sendJSON(["action": "nodes"])
             } catch {
-                markConnectionLost()
+                if socket === activeSocket { markConnectionLost() }
             }
         case .reconnecting:
             // Died while we were suspended (background tasks don't run then), so
@@ -338,9 +339,11 @@ final class MeshServerConnection {
                     let message = try await socket.receive()
                     guard case .text(let text) = message else { continue }
                     guard let json = Self.parseJSON(text) else { continue }
-                    await self?.handle(json)
+                    guard self?.socket === socket else { return }
+                    self?.handle(json)
                 } catch {
-                    await MainActor.run { [weak self] in self?.markConnectionLost() }
+                    guard self?.socket === socket else { return }
+                    self?.markConnectionLost()
                     return
                 }
             }
@@ -526,7 +529,7 @@ final class MeshServerConnection {
         cookieRefreshTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(20 * 60))
-                guard let self else { return }
+                guard !Task.isCancelled, let self else { return }
                 try? await self.sendJSON(["action": "authcookie"])
             }
         }
@@ -539,9 +542,12 @@ final class MeshServerConnection {
         heartbeatTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(45))
-                guard let self else { return }
+                guard !Task.isCancelled, let self else { return }
                 do { try await self.sendJSON(["action": "ping"]) }
-                catch { self.markConnectionLost(); return }
+                catch {
+                    if !Task.isCancelled { self.markConnectionLost() }
+                    return
+                }
             }
         }
     }

@@ -63,6 +63,7 @@ struct FilesView: View {
             guard case .success(let url) = result, let session else { return }
             Task {
                 do { try await session.upload(fileURL: url) }
+                catch is CancellationError { }
                 catch { transferError = error.localizedDescription }
             }
         }
@@ -129,6 +130,7 @@ struct FilesView: View {
                 row(entry, session: session)
             }
         }
+        .disabled(session.isLoading || session.transfer != nil)
         .listStyle(.insetGrouped)
         .overlay {
             if session.isLoading {
@@ -264,6 +266,7 @@ struct FilesView: View {
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
+            .disabled(session?.state != .ready || session?.isLoading == true || session?.transfer != nil)
         }
     }
 }

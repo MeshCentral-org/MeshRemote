@@ -1,15 +1,12 @@
 # Privacy Policy
 
-_Last updated: July 25, 2026_
+_Last updated: December 29, 2026_
 
-MeshRemote is a native iOS client for [MeshCentral](https://meshcentral.com)
-servers that you or your organization operate. This policy explains how the app
-handles your information. In short: **MeshRemote does not collect, transmit, or
-sell any of your data.** There is no developer-operated backend — the app talks
-only to the MeshCentral server(s) you configure. Also, this is an unofficial
-project and is not affiliated with the MeshCentral project. No source code from 
-MeshCentral is contained within this project.
-
+MeshRemote is the official [MeshCentral](https://meshcentral.com) app for iPhone
+and iPad. It connects to servers that you or your organization operate.
+**The developer does not collect or sell your data.** MeshRemote has no
+developer-operated backend. The app sends your requests directly to the
+MeshCentral servers you configure.
 
 ## Information the app stores
 
@@ -61,4 +58,4 @@ with a revised "Last updated" date.
 ## Contact
 
 Questions about this policy can be raised via the project's issue tracker:
-<https://github.com/HolyHobo-chan/MeshRemote/issues>
+<https://github.com/MeshCentral-org/MeshRemote/issues>

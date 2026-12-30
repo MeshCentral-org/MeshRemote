@@ -44,6 +44,7 @@ struct RootView: View {
     @Environment(AppState.self) private var app
 
     @Environment(\.scenePhase) private var scenePhase
+    @State private var keychainFailure = false
     @State private var backgroundGrace = BackgroundGrace()
 
     var body: some View {
@@ -57,6 +58,14 @@ struct RootView: View {
             } else {
                 ServersView()
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: KeychainStore.writeFailed)) { _ in
+            keychainFailure = true
+        }
+        .alert("Couldn’t Update Saved Credentials", isPresented: $keychainFailure) {
+            Button("OK") {}
+        } message: {
+            Text("The Keychain update failed. Your previous credentials may still be saved. Check the server settings before reconnecting.")
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {

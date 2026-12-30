@@ -47,10 +47,10 @@ struct AboutView: View {
                     .listRowBackground(Color.clear)
                 }
 
-                Section("What this app is for") {
+                Section("About MeshRemote") {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("MeshRemote is a companion app for your MeshCentral server. It was built for the essentials: check which devices are online, open a remote desktop or SSH session, move a file, or wake and restart a machine.")
-                        Text("This is intentionally a very simple management app. For anything more advanced such as adding devices and device groups, user accounts and permissions, changing server settings, using Intel AMT, or scripting. You should just use the MeshCentral web interface in your browser.")
+                        Text("MeshRemote is the official MeshCentral app for iPhone and iPad. Micah Ross maintains the app as part of the MeshCentral project.")
+                        Text("Use MeshRemote to check device status, open remote desktop and terminal sessions, transfer files, and send power commands. To manage users, permissions, device groups, or server settings, use the MeshCentral web interface.")
                     }
                     .font(.callout)
                 }
@@ -66,8 +66,21 @@ struct AboutView: View {
                 }
 
                 Section("Acknowledgements") {
+                    DisclosureGroup("MeshRemote — Apache License 2.0") {
+                        ForEach(["NOTICE", "LICENSE"], id: \.self) { name in
+                            if let url = Bundle.main.url(forResource: name, withExtension: nil),
+                               let text = try? String(contentsOf: url, encoding: .utf8) {
+                                Text(verbatim: text)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
+                            }
+                        }
+                    }
+                    .font(.callout)
+
                     DisclosureGroup("MeshCentral") {
-                        Text("MeshRemote is an independent client for MeshCentral and is not affiliated with or endorsed by the MeshCentral project. MeshCentral is © Intel Corporation, created by Ylian Saint-Hilaire, and licensed under the Apache License 2.0 (apache.org/licenses/LICENSE-2.0). This app contains no MeshCentral code. It communicates with MeshCentral servers over their published interfaces.")
+                        Text("MeshCentral was created by Ylian Saint-Hilaire. MeshCentral is © Intel Corporation and licensed under the Apache License, Version 2.0. MeshRemote communicates with MeshCentral servers through their published interfaces.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -91,11 +104,11 @@ struct AboutView: View {
                 Section {
                     if let url = URL(string: "https://paypal.me/HolyHoboDev") {
                         Link(destination: url) {
-                            Label("Buy me a soda", systemImage: "soda.cup")
+                            Label("Support the Maintainer", systemImage: "heart")
                         }
                     }
                 } footer: {
-                    Text("MeshRemote is free. If it saved you a trip to the server, a soda is always appreciated.")
+                    Text("MeshRemote is free. Optional contributions through this link go directly to Micah Ross, the app’s maintainer.")
                 }
             }
             .listStyle(.insetGrouped)

@@ -7,17 +7,19 @@
   </picture>
 </a>
 
-A native iOS management app for [MeshCentral](https://meshcentral.com). Browse your
-devices, control them with remote desktop, open SSH terminals, transfer files, and
-send power commands.
+MeshRemote is the official [MeshCentral](https://meshcentral.com) app for iPhone
+and iPad. View your devices, control remote desktops, open SSH terminals, transfer
+files, and send power commands from your phone or tablet.
 
-Built with SwiftUI. The MeshCentral wire protocols are implemented natively in Swift; the SSH
-terminal uses [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm).
+MeshRemote is part of the [MeshCentral project](https://github.com/MeshCentral-org)
+and is maintained by Micah Ross.
+
+The app uses SwiftUI and implements the MeshCentral protocols in Swift.
+[SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) provides the terminal emulator.
 
 ## Features
 
-- **Servers** — Multiple Server Profiles. Have multiple mesh central servers?
-  Great! You can add all of them.
+- **Servers** — Save multiple server profiles, including servers with domain paths.
 - **Devices** — View all of your devices and their online/offline status.
 - **Remote Desktop** — Native decoding of MeshCentral's tile protocol
   with trackpad-style controls.
@@ -87,6 +89,14 @@ The MeshCentral wire formats this app implements are documented in [docs/](docs/
 MeshRemote collects no data and has no backend — it talks only to the MeshCentral
 server(s) you configure, and credentials stay in the iOS Keychain on your device.
 See [PRIVACY.md](PRIVACY.md) for the full policy.
+
+## License
+
+Copyright 2026 Micah Ross. MeshRemote is licensed under the
+[Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) for attribution.
+
+SwiftTerm is distributed under its own MIT license. Third-party names and logos
+belong to their respective owners.
 
 ## AI Disclosure
  

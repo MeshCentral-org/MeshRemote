@@ -398,7 +398,7 @@ struct ServerFormView: View {
                 } header: {
                     Text("Server")
                 } footer: {
-                    Text("You can paste a full server URL — MeshRemote keeps the address and pulls out the login key. For a MeshCentral domain other than the default, include its path (host.example.com/domain1). The login key is the ?key= value some servers require in the URL; leave it blank unless your server uses one.")
+                    Text("Paste your full MeshCentral server URL to fill in the address and login key automatically. Include the domain path if your server uses one, such as mesh.example.com/domain1. Leave the login key blank unless your URL includes ?key=.")
                 }
 
                 Section {
@@ -414,7 +414,7 @@ struct ServerFormView: View {
                     case .sso:
                         Text("Use this if your MeshCentral account signs in through an external provider (Microsoft, Google, OIDC, SAML, etc.). You'll sign in through your server's web page.")
                     case .token:
-                        Text("Use this when your provider can't sign in inside the app. Most often a passkey-only provider. You'll need to create a token in MeshCentral's web interface and paste it here.")
+                        Text("Choose Login Token if your provider requires a passkey or you can’t complete sign-in in the app. Create a token in the MeshCentral web interface, then enter its credentials here.")
                     }
                 }
 
@@ -438,7 +438,7 @@ struct ServerFormView: View {
                             .disabled(!savePassword && !staySignedIn)
                         Toggle("Allow self-signed certificate", isOn: $allowSelfSigned)
                     } footer: {
-                        Text("Passwords are stored in the iOS Keychain. Automatic connection requires a saved password or “Stay signed in,” and applies to one server at a time. Enable the certificate option only for servers you trust — most self-hosted MeshCentral servers use a self-signed certificate.")
+                        Text("MeshRemote stores saved passwords in the iOS Keychain. To connect automatically, save your password or turn on Stay Signed In. Only one server can connect automatically. Allow self-signed certificates only for servers you trust.")
                     }
 
                     Section {
@@ -548,7 +548,7 @@ struct ServerFormView: View {
         profile.username = username.trimmingCharacters(in: .whitespacesAndNewlines)
         profile.allowSelfSigned = allowSelfSigned
         profile.authMethod = authMethod
-        profile.urlKey = urlKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        profile.pendingURLKey = urlKey.trimmingCharacters(in: .whitespacesAndNewlines)
         profile.staySignedIn = staySignedIn
         // A token profile always has durable credentials, so auto-connect is
         // never gated on a saved password.
@@ -566,6 +566,15 @@ struct ServerFormView: View {
         return existing.host != profile.host
             || existing.username != profile.username
             || existing.authMethod != profile.authMethod
+    }
+
+    private func saveVerified(_ profile: ServerProfile, password: String) {
+        var saved = profile
+        if let key = saved.pendingURLKey {
+            saved.urlKey = key
+            saved.pendingURLKey = nil
+        }
+        onSave(saved, password)
     }
 
     private func connectAndSave() {
@@ -590,7 +599,7 @@ struct ServerFormView: View {
                 } else {
                     profile.loginToken = nil   // opted out — stop using any stored token
                 }
-                onSave(profile, savePassword ? password : "")
+                saveVerified(profile, password: savePassword ? password : "")
                 app.connection = connection
                 dismiss()
             } catch {
@@ -613,7 +622,7 @@ struct ServerFormView: View {
             do {
                 try await connection.connect(tokenUser: user, tokenPass: pass)
                 profile.loginToken = (user, pass)   // Keychain
-                onSave(profile, "")
+                saveVerified(profile, password: "")
                 app.connection = connection
                 dismiss()
             } catch {
@@ -625,12 +634,6 @@ struct ServerFormView: View {
     /// The SSO web login succeeded and handed back a session cookie. `profile` is
     /// the same instance the web view used, so its id (and Keychain items) are stable.
     private func completeSSO(_ profile: ServerProfile, cookie: String) {
-        // Cleared up front, unlike connectAndSave: this path saves the edited
-        // profile before connecting, so a stale token would otherwise outlive
-        // a failed connect and be sent to the new server on the next tap.
-        if accountChanged(profile) { profile.loginToken = nil }
-        profile.sessionCookie = cookie          // store in Keychain
-        onSave(profile, "")                     // persist the profile
         connecting = true
         connectError = nil
         let connection = MeshServerConnection(profile: profile)
@@ -638,6 +641,9 @@ struct ServerFormView: View {
             defer { connecting = false }
             do {
                 try await connection.connect(sessionCookie: cookie)
+                if accountChanged(profile) { profile.loginToken = nil }
+                profile.sessionCookie = cookie
+                saveVerified(profile, password: "")
                 // Mint a durable login token so future launches skip the web login.
                 if let token = await connection.createLoginToken() {
                     profile.loginToken = token

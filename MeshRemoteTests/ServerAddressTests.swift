@@ -33,6 +33,17 @@ final class ServerAddressTests: XCTestCase {
         XCTAssertEqual(profile.loginPageURL?.absoluteString, "https://mesh.example.com:8080/domain1/")
     }
 
+    func testPendingKeyIsUsedButNeverPersisted() throws {
+        var profile = ServerProfile(displayName: "", host: "mesh.example.com",
+                                    username: "", allowSelfSigned: false)
+        profile.pendingURLKey = "draft-key"
+        XCTAssertEqual(profile.loginPageURL?.query, "key=draft-key")
+        XCTAssertEqual(profile.websocketURL(path: "control.ashx")?.query, "key=draft-key")
+        let encoded = try JSONEncoder().encode(profile)
+        XCTAssertFalse(String(decoding: encoded, as: UTF8.self).contains("draft-key"))
+        XCTAssertNil(try JSONDecoder().decode(ServerProfile.self, from: encoded).pendingURLKey)
+    }
+
     func testURLsForDefaultDomain() {
         let profile = ServerProfile(displayName: "", host: "mesh.example.com",
                                     username: "", allowSelfSigned: false)

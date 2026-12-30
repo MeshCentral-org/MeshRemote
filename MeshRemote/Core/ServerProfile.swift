@@ -22,6 +22,12 @@ struct ServerProfile: Identifiable, Codable, Hashable {
     var authMethod: AuthMethod = .password
     var staySignedIn: Bool = false   // mint & reuse a login token (skips password/2FA re-entry)
 
+    // Used only while verifying a form. Never encode it into profile storage.
+    var pendingURLKey: String?
+    private enum CodingKeys: String, CodingKey {
+        case id, displayName, host, username, allowSelfSigned, autoConnect, authMethod, staySignedIn
+    }
+
     init() {}
 
     init(displayName: String, host: String, username: String,
@@ -86,6 +92,7 @@ struct ServerProfile: Identifiable, Codable, Hashable {
         comps.scheme = scheme
         comps.path = domainPath + "/" + path
         var items = query
+        let urlKey = pendingURLKey ?? self.urlKey
         if !urlKey.isEmpty { items.append(URLQueryItem(name: "key", value: urlKey)) }
         comps.queryItems = items.isEmpty ? nil : items
         return comps.url

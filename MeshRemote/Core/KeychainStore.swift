@@ -5,6 +5,15 @@ import Security
 enum KeychainStore {
     private static let service = "com.HolyHobo.meshremote.credentials"
 
+    static let writeFailed = Notification.Name("MeshRemote.keychainWriteFailed")
+
+    private static func reportFailure(_ status: OSStatus) {
+        guard status != errSecSuccess else { return }
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: writeFailed, object: nil)
+        }
+    }
+
     static func setPassword(_ password: String, account: String) {
         let data = Data(password.utf8)
         let query: [String: Any] = [
@@ -18,7 +27,9 @@ enum KeychainStore {
             var addQuery = query
             addQuery[kSecValueData as String] = data
             addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-            SecItemAdd(addQuery as CFDictionary, nil)
+            reportFailure(SecItemAdd(addQuery as CFDictionary, nil))
+        } else {
+            reportFailure(status)
         }
     }
 
@@ -42,6 +53,7 @@ enum KeychainStore {
             kSecAttrService as String: service,
             kSecAttrAccount as String: account
         ]
-        SecItemDelete(query as CFDictionary)
+        let status = SecItemDelete(query as CFDictionary)
+        if status != errSecItemNotFound { reportFailure(status) }
     }
 }

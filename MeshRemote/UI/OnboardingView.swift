@@ -25,31 +25,31 @@ struct OnboardingPage: Identifiable {
             imageName: "OnboardWelcome",
             symbol: "macbook.and.iphone",
             title: "Welcome to MeshRemote",
-            message: "Manage the devices on your MeshCentral server — remote desktop, terminal, SSH, files and power control, all from your iPhone or iPad."
+            message: "MeshRemote is the official MeshCentral app for iPhone and iPad. Connect to your server to manage devices wherever you are."
         ),
         OnboardingPage(
             imageName: "OnboardAddServer",
             symbol: "plus.circle",
             title: "Add Your Server",
-            message: "MeshRemote connects to a MeshCentral server that you run. Tap + on the Servers screen, then enter its address, like mesh.example.com."
+            message: "Tap + in MeshRemote and enter your MeshCentral server address, such as mesh.example.com. If your organization runs the server, ask your administrator for the address."
         ),
         OnboardingPage(
             imageName: "OnboardSignIn",
             symbol: "person.badge.key",
             title: "Choose How You Sign In",
-            message: "Pick Password for a local MeshCentral account, or Single Sign-On if your account uses an external provider. Add a two-factor code if your server asks for one."
+            message: "Choose Password, Single Sign-On, or Login Token to match how you access MeshCentral. Enter a two-factor code if prompted."
         ),
         OnboardingPage(
             imageName: "OnboardStaySignedIn",
             symbol: "checkmark.shield",
             title: "Stay Signed In",
-            message: "Turn this on to skip the password and two-factor code next time. Credentials are kept in the iOS Keychain, and you can revoke access anytime from MeshCentral."
+            message: "Turn on Stay Signed In to use a login token next time. MeshRemote stores it in the iOS Keychain. You can revoke it in MeshCentral under My Account → Security → Login Tokens."
         ),
         OnboardingPage(
             imageName: "OnboardDevices",
             symbol: "display",
             title: "You're Ready",
-            message: "Your devices appear as soon as you connect. Tap any device to open remote desktop, a terminal, SSH, its files, or to send a power command."
+            message: "Tap a device to see available actions. You can open a remote desktop, terminal, or SSH session, transfer files, or send power commands."
         )
     ]
 }
