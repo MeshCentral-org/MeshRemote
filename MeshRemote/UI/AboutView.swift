@@ -61,8 +61,13 @@ struct AboutView: View {
                     } label: {
                         Label("Setup Guide", systemImage: "book")
                     }
+                    if let issues = URL(string: "https://github.com/MeshCentral-org/MeshRemote/issues") {
+                        Link(destination: issues) {
+                            Label("Report a Bug or Issue", systemImage: "ladybug")
+                        }
+                    }
                 } footer: {
-                    Text("A short walkthrough of adding a server and signing in.")
+                    Text("GitHub issues are public. Remove passwords, tokens, and private server details before posting.")
                 }
 
                 Section("Acknowledgements") {

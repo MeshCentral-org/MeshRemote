@@ -174,20 +174,33 @@ struct DeviceListView: View {
         let all = Array(connection.nodes.values)
         let online = all.filter(\.isOnline).count
         let relay = all.filter { !$0.isOnline && connection.isLocalDevice($0) }.count
+        let badges = Group {
+            StatBadge(count: online, label: "Online", color: .green)
+            if relay > 0 {
+                StatBadge(count: relay, label: "Relay", color: .teal)
+            }
+            StatBadge(count: all.count - online - relay, label: "Offline", color: .secondary)
+        }
+        let profile = connection.profile
+        let server = Text(profile.displayName.isEmpty ? profile.host : profile.displayName)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+
         return Section {
-            HStack(spacing: 16) {
-                StatBadge(count: online, label: "Online", color: .green)
-                if relay > 0 {
-                    StatBadge(count: relay, label: "Relay", color: .teal)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    badges
+                    Spacer(minLength: 0)
+                    server
                 }
-                StatBadge(count: all.count - online - relay, label: "Offline", color: .secondary)
-                Spacer()
-                Text(connection.profile.displayName.isEmpty
-                     ? connection.profile.host
-                     : connection.profile.displayName)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 6) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) { badges }
+                        VStack(alignment: .leading, spacing: 6) { badges }
+                    }
+                    server
+                }
             }
             .padding(.vertical, 2)
         }
